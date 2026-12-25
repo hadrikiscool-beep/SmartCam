@@ -1,0 +1,15 @@
+{
+ "photos_seen": 94728,
+ "train": 14403,
+ "test": 1595,
+ "beats_crop_0.5": 0.997,
+ "beats_crop_0.6": 0.986,
+ "beats_crop_0.7": 0.968,
+ "beats_crop_0.85": 0.891,
+ "beats_crop_0.88": 0.845,
+ "auc_symmetry": 0.747,
+ "auc_negative_space": 0.832,
+ "auc_leading_lines": 0.839,
+ "auc_emphasis": 0.792,
+ "auc_pattern": 0.88
+}

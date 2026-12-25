@@ -6,6 +6,7 @@ on the Web", 2017). Output 0 ranks framings; outputs 1..5 recognise the principl
 """
 import argparse, json, time
 import torch, torch.nn.functional as F
+from calibrate import calibrate
 from data import SCALES, Groups, load, open_photo, to_tensor, window
 from export import export
 from net import Net
@@ -34,7 +35,7 @@ def auc(score, y):
 
 @torch.no_grad()
 def evaluate(net, keys, y, crops_per_scale=4, limit=600):
-    """Held-out ranking and recognition, and the per-size calibration the engine needs."""
+    """Held-out ranking and recognition."""
     net.eval()
     g = torch.Generator().manual_seed(0)
     views, kept = [], keys[:limit]
@@ -55,21 +56,7 @@ def evaluate(net, keys, y, crops_per_scale=4, limit=600):
             for i in range(limit, len(keys), 64)]
     logits = torch.cat([out[:, 0, 1:], *rest])
     res |= {f"auc_{h}": round(auc(logits[:, i], y[:, i]), 3) for i, h in enumerate(HEADS)}
-    # "Full view" on a phone is an arbitrary view, not a finished photo, so its size is calibrated by
-    # extrapolating from the crops rather than from the photographers' own framings.
-    mean = q.mean((0, 2))
-    within = q.std().item()
-    a = torch.stack([torch.tensor(SCALES[:-1]), torch.ones(len(SCALES) - 1)], 1)
-    slope, base = torch.linalg.lstsq(a, mean[:, None]).solution.flatten().tolist()
-    calib = {
-        "scales": SCALES,
-        "quality_mean": [slope * s + base for s in SCALES],
-        # Spread between framings of one photo, which is the comparison the planner makes.
-        "quality_std": [max(q[:, i].std(1).pow(2).mean().sqrt().item(), 0.2 * within) for i in range(len(SCALES) - 1)],
-        "head_mean": logits.mean(0).tolist(), "head_std": logits.std(0).tolist(),
-    }
-    calib["quality_std"].append(calib["quality_std"][-1])
-    return res, calib
+    return res
 
 
 if __name__ == "__main__":
@@ -116,7 +103,8 @@ if __name__ == "__main__":
         run = (r, h) if run is None else (0.98 * run[0] + 0.02 * r, 0.98 * run[1] + 0.02 * h)
         if step % 50 == 0:
             print(f"{done:4.0%} step {step} photos {seen} rank {run[0]:.3f} head {run[1]:.3f}", flush=True)
-    res, calib = evaluate(avg.module, tk, ty)
-    print(json.dumps(res, indent=1)); print(calib)
-    export(avg.module, a.out, SIZE, calib)
+    res = evaluate(avg.module, tk, ty)
+    print(json.dumps(res, indent=1))
+    export(avg.module, a.out, SIZE, {})
+    calibrate(a.out)
     json.dump({"photos_seen": seen, "train": len(keys), "test": len(tk), **res}, open("metrics_composition.json", "w"), indent=1)

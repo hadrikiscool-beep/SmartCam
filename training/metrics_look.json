@@ -1,0 +1,9 @@
+{
+ "photos_seen": 167488,
+ "error_before": 0.0844,
+ "error_after": 0.047,
+ "corr_ev": 0.852,
+ "corr_contrast": 0.747,
+ "corr_saturation": 0.377,
+ "corr_warmth": 0.695
+}

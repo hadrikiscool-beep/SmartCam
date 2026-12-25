@@ -30,14 +30,14 @@ class ModelTest {
 
     /**
      * gradle :engine:test -Pscenes=/folder/of/photos
-     * An obedient user follows the coach around each photo; the result has to beat the starting view.
+     * An obedient user follows the coach around each photo; the result has to beat random framings.
      */
     @Test fun coachImprovesRealScenes() {
         val folder = System.getProperty("scenes")
         assumeTrue("no -Pscenes folder", folder != null)
         val files = File(folder!!).listFiles { f -> f.extension == "jpg" }!!.sorted()
         val picks = Principle.entries
-        var perfect = 0; var better = 0; var ruleBetter = 0; var ruled = 0; val seconds = ArrayList<Float>(); val zooms = ArrayList<Float>()
+        var perfect = 0; var wide = 0; var better = 0f; var ruleBetter = 0f; var ruled = 0; val seconds = ArrayList<Float>(); val zooms = ArrayList<Float>()
         val random = Random(7)
         files.forEachIndexed { i, file ->
             val img = ImageIO.read(file)
@@ -49,6 +49,7 @@ class ModelTest {
                 scene, img.width * (0.5f + (random.nextFloat() - 0.5f) * slack),
                 (halfH + random.nextFloat() * maxOf(0f, img.height - 2 * halfH)), fov,
             )
+            val startX = world.x; val startY = world.y
             val wanted = picks[i % picks.size]
             val first = world.view()
             val coach = Coach(Planner(scorer), Executor { it.run() })
@@ -67,11 +68,19 @@ class ModelTest {
                 n++
             } while (n < 900 && !(last.phase == Phase.PERFECT && abs(world.zoom - goal) < 1e-3f))
             val final = world.view()
+            // Fair opponents: what someone would get by zooming the same amount somewhere at random.
+            val others = List(20) {
+                val s = 1 / world.zoom; val w = fov * img.width; val room = (1 - s) * w
+                World(scene, startX + (random.nextFloat() - 0.5f) * room, startY + (random.nextFloat() - 0.5f) * room * 0.75f, fov)
+                    .also { it.zoom = world.zoom }.view()
+            }
             fun q(f: Frame) = scorer.score(f, listOf(Crop.FULL))[0].quality
             fun rule(f: Frame) = CompositionRules.score(used, SceneMaps(f), Crop.FULL)
             if (last.phase == Phase.PERFECT) perfect++
-            if (q(final) > q(first)) better++
-            if (used != Principle.AUTO) { ruled++; if (rule(final) > rule(first)) ruleBetter++ }
+            if (world.zoom < 1.05f) wide++ else {
+                better += others.count { q(final) > q(it) } / 20f
+                if (used != Principle.AUTO) { ruled++; ruleBetter += others.count { rule(final) > rule(it) } / 20f }
+            }
             seconds += n * 0.033f; zooms += world.zoom
             System.getProperty("shots")?.let { out ->
                 val both = java.awt.image.BufferedImage(650, 240, java.awt.image.BufferedImage.TYPE_INT_RGB)
@@ -79,7 +88,11 @@ class ModelTest {
                 ImageIO.write(both, "png", File(out, "%03d_%s.png".format(i, wanted.name)))
             }
         }
-        println("scenes ${files.size}: perfect $perfect, network prefers result $better, principle stronger $ruleBetter of $ruled, median ${seconds.sorted()[files.size / 2]} s, zoom ${zooms.sorted().let { z -> "${z.first()}..${z[z.size / 2]}..${z.last()}" }}")
+        val zoomed = files.size - wide
+        println("scenes ${files.size}: perfect $perfect, left unzoomed $wide")
+        println("beats random framing at the same zoom: network ${better / zoomed}, principle geometry ${ruleBetter / ruled}")
+        println("median ${seconds.sorted()[files.size / 2]} s, median zoom ${zooms.sorted()[files.size / 2]}")
         assertTrue(perfect >= files.size * 0.9)
+        assertTrue(better / zoomed > 0.6f && ruleBetter / ruled > 0.6f)
     }
 }

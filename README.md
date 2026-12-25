@@ -53,6 +53,7 @@ python train_composition.py
 python train_look.py
 ```
 
+`calibrate.py` runs at the end of framing training; run it alone to refresh the engine's score tables.
 Results on photos held out of training are in `training/metrics_*.json`. The dataset's terms allow
 training on the photos but not redistributing them, so they are not in this repository.
 

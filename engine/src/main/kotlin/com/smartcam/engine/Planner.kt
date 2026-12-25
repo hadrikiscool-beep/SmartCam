@@ -59,7 +59,10 @@ class Planner(private val scorer: CropScorer) {
             val c = crops[i]
             val reach = (abs(c.cx - 0.5f) + abs(c.cy - 0.5f)) / c.size
             val head = if (principle.head < 0) 0f else net[i].principles[principle.head]
-            net[i].quality + ruleWeight * rule[i] + headWeight * head - effort * reach
+            // A pattern is meant to run off the edges; anything else should not be sliced through.
+            val cut = if (principle == Principle.PATTERN) 0f else CompositionRules.cutsSubject(maps, c)
+            net[i].quality + ruleWeight * rule[i] + headWeight * head - effort * reach - 1.5f * cut -
+                4f * CompositionRules.losesSubject(maps, c) + if (c.size == 1f) STAY else 0f
         }
         val best = total.indices.maxBy { total[it] }
         // Logistic of the quality in standard deviations: an average framing reads 50.
@@ -82,6 +85,9 @@ class Planner(private val scorer: CropScorer) {
     }
 
     companion object {
+        /** The best of many crops looks good partly by luck, so a crop must beat the untouched view by this much. */
+        private const val STAY = 1f
+
         /** After zooming, the view keeps this much slack around the framing so it can still be nudged. */
         const val REFINE_SIZE = 0.88f
     }

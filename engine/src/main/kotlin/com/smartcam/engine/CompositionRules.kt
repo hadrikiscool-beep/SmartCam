@@ -22,6 +22,38 @@ object CompositionRules {
         Principle.BALANCE -> balance(maps, crop)
     }
 
+    /** How much of the scene's main subject the crop's border slices through, 0..1. */
+    fun cutsSubject(maps: SceneMaps, crop: Crop): Float {
+        val s = sample(maps.saliency, crop)
+        val strong = maps.saliency.data.max() * 0.3f
+        var border = 0; var cut = 0
+        for (i in s.indices) {
+            val x = i % GRID; val y = i / GRID
+            if (x > 0 && y > 0 && x < GRID - 1 && y < GRID - 1) continue
+            border++
+            if (s[i] > strong) cut++
+        }
+        // An eighth of the border is half of one side: as bad as it gets.
+        return min(1f, 8f * cut / border)
+    }
+
+    /** Share of the scene's main subject left out of the crop, 0..1. Zero for scenes without a compact subject. */
+    fun losesSubject(maps: SceneMaps, crop: Crop): Float {
+        val s = maps.saliency
+        val strong = s.data.max() * 0.3f
+        var total = 0f; var kept = 0f; var cells = 0
+        for (y in 0 until s.height) for (x in 0 until s.width) {
+            val v = s[x, y]
+            if (v <= strong) continue
+            total += v; cells++
+            val u = (x + 0.5f) / s.width - crop.left; val w = (y + 0.5f) / s.height - crop.top
+            if (u in 0f..crop.size && w in 0f..crop.size) kept += v
+        }
+        // When a third of the picture is "the subject", it is a texture or a vista, and free to crop.
+        val compact = (1f - 3f * cells / s.data.size).coerceIn(0f, 1f)
+        return compact * (1f - kept / max(total, 1e-9f))
+    }
+
     /** Samples [p] inside the crop on a GRID x GRID lattice. */
     private fun sample(p: Plane, crop: Crop) = FloatArray(GRID * GRID) { i ->
         val u = (i % GRID + 0.5f) / GRID; val v = (i / GRID + 0.5f) / GRID

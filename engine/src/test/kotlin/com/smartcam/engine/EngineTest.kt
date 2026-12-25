@@ -147,6 +147,15 @@ class EngineTest {
         assertTrue(s(Principle.LEADING_LINES, road) > s(Principle.LEADING_LINES, bands) + 0.2f)
     }
 
+    @Test fun framingKeepsTheSubjectWhole() {
+        val maps = SceneMaps(Frame(320, 240, IntArray(320 * 240) { if (hypot(it % 320 - 100f, it / 320 - 120f) < 25) 0xD03020 else 0x90B8D0 }))
+        val whole = Crop(0.35f, 0.5f, 0.6f); val gone = Crop(0.75f, 0.5f, 0.5f); val sliced = Crop(0.62f, 0.5f, 0.6f)
+        assertTrue(CompositionRules.losesSubject(maps, gone) > 0.7f)
+        assertTrue(CompositionRules.losesSubject(maps, whole) < 0.05f)
+        assertTrue(CompositionRules.cutsSubject(maps, sliced) > 0.3f)
+        assertEquals(0f, CompositionRules.cutsSubject(maps, whole), 0f)
+    }
+
     @Test fun autoExposureConvergesInsteadOfHunting() {
         // The scene needs +1 stop; the camera applies whatever was asked for last.
         var applied = 0f
