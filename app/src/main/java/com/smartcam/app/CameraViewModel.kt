@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.pow
@@ -140,8 +141,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 .setOutputImageRotationEnabled(true)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
             analysis.setAnalyzer(frames) { image ->
-                val frame = image.use { it.toFrame() }
-                onFrame(frame, image.imageInfo.timestamp / 1_000_000)
+                val timeMs = image.imageInfo.timestamp / 1_000_000
+                onFrame(image.use { it.toFrame() }, timeMs)
             }
             val wanted = if (_state.value.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             val selector = if (provider.hasCamera(wanted)) wanted else CameraSelector.Builder().build()
@@ -150,7 +151,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             camera = provider.bindToLifecycle(owner, selector, *useCases)
             this.preview = preview; this.capture = capture; this.analysis = analysis
             setRotation(rotation)
+            zoomJob?.cancel()
             zoomGoal = 1f; baseZoom = 1f
+            _state.update { it.copy(zoom = 1f) }
             director?.let { d -> thinking.execute { d.reset() } }
             nextShot()
         } catch (e: Exception) {
@@ -332,7 +335,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         level.stop()
+        analysis?.clearAnalyzer()
         frames.shutdown()
+        frames.awaitTermination(1, TimeUnit.SECONDS) // it hands work to [thinking]
         thinking.execute { models.forEach { it.close() } }
         thinking.shutdown()
     }

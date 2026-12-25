@@ -7,6 +7,7 @@ the photos may be used for training but not redistributed, so they stay out of t
 import argparse, collections, concurrent.futures as cf, csv, json, os, random, re, time, urllib.request, zipfile
 
 INDEX = "https://unsplash-datasets.s3.amazonaws.com/lite/latest/unsplash-research-dataset-lite-latest.zip"
+HOST = "https://images.unsplash.com/"
 # Same order as the `head` numbers in engine/Principle.kt.
 HEADS = {
     "symmetry": r"symmetr|reflection|mirror",
@@ -72,7 +73,8 @@ if __name__ == "__main__":
         urllib.request.urlretrieve(INDEX, f"{a.index}/lite.zip")
         zipfile.ZipFile(f"{a.index}/lite.zip").extractall(a.index)
     lab = labels(a.index)
-    urls = {r["photo_id"]: r["photo_image_url"] for r in rows(f"{a.index}/photos.tsv000")}
+    urls = {r["photo_id"]: r["photo_image_url"] for r in rows(f"{a.index}/photos.tsv000")
+            if r["photo_image_url"].startswith(HOST)}  # a few rows are malformed
     # Every labelled photo first, then a random sample of the rest.
     ids = sorted(urls)
     random.Random(0).shuffle(ids)

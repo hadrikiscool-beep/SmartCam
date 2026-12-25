@@ -18,5 +18,6 @@ tasks.test {
     systemProperty("models", rootProject.file("app/src/main/assets").path)
     // Optional folder of photos for the closed-loop simulation on real scenes.
     providers.gradleProperty("scenes").orNull?.let { systemProperty("scenes", it) }
+    providers.gradleProperty("shots").orNull?.let { systemProperty("shots", it) }
     testLogging { showStandardStreams = true }
 }

@@ -84,7 +84,6 @@ if __name__ == "__main__":
     keys, y = load("train")
     tk, ty = load("test")
     net = Net(1 + len(HEADS), 0.5, SIZE).to(memory_format=torch.channels_last)
-    net(torch.zeros(2, 3, SIZE, SIZE))
     frozen = [net.stem, *net.blocks[:a.frozen]]
     for m in frozen:
         m.requires_grad_(False)

@@ -42,7 +42,7 @@ class Block(nn.Module):
 
 
 class Net(nn.Module):
-    def __init__(s, outputs, alpha=0.5, pretrained=None):
+    def __init__(s, outputs, alpha, size):
         super().__init__()
         c = div8(32 * alpha)
         s.stem = Conv(3, c, 3, 2)
@@ -56,10 +56,10 @@ class Net(nn.Module):
         s.top = Conv(c, 1280, 1)
         # Average pooling forgets where things are, and composition is about where things are:
         # a second branch keeps the spatial grid at low channel count.
+        grid = -(-size // 32)
         s.where = nn.Sequential(nn.Conv2d(1280, 32, 1), nn.ReLU(), nn.Flatten())
-        s.head = nn.Sequential(nn.Dropout(0.2), nn.LazyLinear(128), nn.ReLU(), nn.Linear(128, outputs))
-        if pretrained:
-            s.load(pretrained, alpha)
+        s.head = nn.Sequential(nn.Dropout(0.2), nn.Linear(1280 + 32 * grid * grid, 128), nn.ReLU(), nn.Linear(128, outputs))
+        s.load(size, alpha)
 
     def features(s, x):
         x = s.stem(x)

@@ -31,7 +31,7 @@ def open_photo(k):
 
 
 def to_tensor(a):
-    return torch.from_numpy(np.ascontiguousarray(a)).permute(2, 0, 1)
+    return torch.from_numpy(a.copy()).permute(2, 0, 1)
 
 
 class Groups(torch.utils.data.Dataset):

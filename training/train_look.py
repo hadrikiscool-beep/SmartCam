@@ -54,7 +54,6 @@ if __name__ == "__main__":
     keys, _ = load("train")
     tk, _ = load("test")
     net = Graded(Net(4, 0.35, SIZE)).to(memory_format=torch.channels_last)
-    net(torch.zeros(2, 3, SIZE, SIZE))
     dl = torch.utils.data.DataLoader(Photos(keys), a.batch, sampler=torch.utils.data.RandomSampler(keys, True, 10 ** 7), num_workers=2, prefetch_factor=4)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=0.01)
     avg = torch.optim.swa_utils.AveragedModel(net, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(0.995), use_buffers=True)
