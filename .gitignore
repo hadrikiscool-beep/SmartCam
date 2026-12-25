@@ -1,0 +1,10 @@
+.gradle/
+build/
+.idea/
+.kotlin/
+*.iml
+local.properties
+__pycache__/
+# The Unsplash licence does not allow redistributing the photos.
+training/data/
+training/runs/
