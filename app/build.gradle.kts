@@ -12,8 +12,8 @@ android {
         applicationId = "com.smartcam.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // -Pabi=arm64-v8a makes a much smaller APK for one modern phone.
         ndk { abiFilters += providers.gradleProperty("abi").orNull?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

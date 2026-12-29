@@ -170,7 +170,9 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
     private fun upload(lut: Lut) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTexture)
         val data = ByteBuffer.allocateDirect(lut.bytes.size).order(ByteOrder.nativeOrder()).put(lut.bytes).apply { rewind() }
-        GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGBA8, Lut.SIZE, Lut.SIZE, Lut.SIZE, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, data)
+        GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_3D, 0, 0, 0, 0, Lut.SIZE, Lut.SIZE, Lut.SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, data)
+        val error = GLES30.glGetError()
+        if (error != GLES30.GL_NO_ERROR) Log.w(TAG, "loading a film: GL error $error")
     }
 
     // ---- setting up ----
@@ -206,6 +208,7 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTexture)
         smooth(GLES30.GL_TEXTURE_3D)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexStorage3D(GLES30.GL_TEXTURE_3D, 1, GLES30.GL_RGBA8, Lut.SIZE, Lut.SIZE, Lut.SIZE)
         GLES30.glGenTextures(2, glowTextures, 0); GLES30.glGenFramebuffers(2, glowBuffers, 0)
         sizeGlow()
     }
