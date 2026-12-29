@@ -52,10 +52,11 @@ class LookDirector(private val model: LookModel) {
     var grade = Look(); private set
     private var started = false
 
-    fun reset() { cameraEv = 0f; grade = Look(); started = false }
+    fun reset(ev: Float = 0f) { cameraEv = ev; grade = Look(); started = false }
 
-    fun update(frame: Frame, minEv: Float, maxEv: Float) {
-        val s = model.suggest(frame)
+    /** @param bias stops the chosen camera wants to be off a normal exposure, which must not be "fixed" */
+    fun update(frame: Frame, minEv: Float, maxEv: Float, bias: Float = 0f) {
+        val s = model.suggest(frame).let { it.copy(ev = it.ev + bias) }
         // Ignore tiny errors so the exposure settles instead of hunting.
         if (abs(s.ev) > 0.12f) {
             cameraEv = (cameraEv + 0.4f * s.ev).coerceIn(maxOf(minEv, -MAX_EV), minOf(maxEv, MAX_EV))

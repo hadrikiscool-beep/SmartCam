@@ -3,6 +3,18 @@ package com.smartcam.engine
 /** An upright RGB image, one 0xRRGGBB int per pixel. */
 class Frame(val width: Int, val height: Int, val rgb: IntArray) {
     init { require(rgb.size == width * height) }
+
+    /** The colour around a point given in 0..1, averaged over a fingertip's worth of pixels. */
+    fun average(u: Float, v: Float): Int {
+        val r = maxOf(2, maxOf(width, height) / 80)
+        val cx = (u * width).toInt().coerceIn(0, width - 1); val cy = (v * height).toInt().coerceIn(0, height - 1)
+        var red = 0; var green = 0; var blue = 0; var n = 0
+        for (y in maxOf(0, cy - r)..minOf(height - 1, cy + r)) for (x in maxOf(0, cx - r)..minOf(width - 1, cx + r)) {
+            val c = rgb[y * width + x]
+            red += c shr 16 and 255; green += c shr 8 and 255; blue += c and 255; n++
+        }
+        return ((red / n) shl 16) or ((green / n) shl 8) or (blue / n)
+    }
 }
 
 /** A single-channel float image. */

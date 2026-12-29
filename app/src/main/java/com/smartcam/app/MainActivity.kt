@@ -3,14 +3,10 @@ package com.smartcam.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +32,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.smartcam.engine.Look
+import com.smartcam.engine.Film
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,12 +65,12 @@ private fun Camera(model: CameraViewModel = viewModel()) {
     val owner = LocalLifecycleOwner.current
     val view = remember {
         PreviewView(context).apply {
-            // A TextureView, unlike a SurfaceView, can be drawn through a colour filter.
+            // A TextureView, unlike a SurfaceView, respects rounded corners and things drawn over it.
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
     }
-    LaunchedEffect(state.front, view) { model.bind(owner, view.surfaceProvider, context.display.rotation) }
+    LaunchedEffect(state.front, state.plainPreview, view) { model.bind(owner, view.surfaceProvider, context.display.rotation) }
     LifecycleStartEffect(model) { model.startSensors(); onStopOrDispose { model.stopSensors() } }
     DisposableEffect(context) {
         val displays = context.getSystemService(DisplayManager::class.java)
@@ -88,7 +84,9 @@ private fun Camera(model: CameraViewModel = viewModel()) {
     }
     val actions = remember(model) {
         Actions(
-            choose = model::choose, shoot = model::shoot, flip = model::flip, nextShot = model::nextShot,
+            choose = { model.choose(it) }, chooseFilm = { model.choose(it) }, toggleDate = model::toggleDate,
+            adjustPick = model::adjustPick, savePick = model::savePick, cancelPick = model::cancelPick,
+            undoMatch = model::undoMatch, resetMatch = model::resetMatch, shoot = model::shoot, flip = model::flip, nextShot = model::nextShot,
             toggleCoach = model::toggleCoach, toggleLook = model::toggleLook, toggleAutoShutter = model::toggleAutoShutter,
             toggleFlash = { model.toggleFlash() }, dismissError = { model.dismissError() },
             openPhoto = { context.startActivity(Intent(Intent.ACTION_VIEW, it).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) },
@@ -98,15 +96,13 @@ private fun Camera(model: CameraViewModel = viewModel()) {
         AndroidView(
             factory = { view },
             modifier = Modifier.fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures { model.focus(view.meteringPointFactory.createPoint(it.x, it.y)) } }
+                .pointerInput(Unit) { 
+                    detectTapGestures {
+                        if (model.state.value.film == Film.REAL) model.pick(it.x / size.width, it.y / size.height)
+                        else model.focus(view.meteringPointFactory.createPoint(it.x, it.y))
+                    }
+                 }
                 .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) model.pinch(zoom) } },
-            update = { it.show(if (state.autoLook) state.look.copy(ev = 0f) else Look()) },
         )
     }
-}
-
-/** Draws the preview through the same colour matrix the saved photo gets. */
-private fun PreviewView.show(look: Look) {
-    if (look.isNeutral()) setLayerType(View.LAYER_TYPE_NONE, null)
-    else setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(look.matrix())) })
 }

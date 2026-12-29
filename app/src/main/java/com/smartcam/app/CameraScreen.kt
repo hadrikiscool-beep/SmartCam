@@ -35,7 +35,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,23 +69,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartcam.engine.Film
 import com.smartcam.engine.Guidance
 import com.smartcam.engine.Phase
 import com.smartcam.engine.Principle
+import com.smartcam.engine.Rgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.atan2
 
-private val Ink = Color(0xFF0E0F11)
-private val Raised = Color(0xFF24262A)
-private val Paper = Color(0xFFF4F2EC)
-private val Muted = Color(0xFFA9ABB0)
-private val Accent = Color(0xFFFFC53D)
+internal val Ink = Color(0xFF0E0F11)
+internal val Raised = Color(0xFF24262A)
+internal val Paper = Color(0xFFF4F2EC)
+internal val Muted = Color(0xFFA9ABB0)
+internal val Accent = Color(0xFFFFC53D)
 private val Good = Color(0xFF4ADE80)
 
 class Actions(
     val choose: (Principle) -> Unit = {},
+    val chooseFilm: (Film) -> Unit = {},
+    val toggleDate: () -> Unit = {},
+    val adjustPick: (Int) -> Unit = {},
+    val savePick: () -> Unit = {},
+    val cancelPick: () -> Unit = {},
+    val undoMatch: () -> Unit = {},
+    val resetMatch: () -> Unit = {},
     val shoot: () -> Unit = {},
     val flip: () -> Unit = {},
     val nextShot: () -> Unit = {},
@@ -106,8 +119,16 @@ fun CameraScreen(state: UiState, actions: Actions, preview: @Composable () -> Un
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Viewfinder(state, actions, Modifier.aspectRatio(3f / 4f), preview)
                 }
+                if (state.picking != null) {
+                    MatchPanel(state.picking, actions, Modifier.fillMaxWidth().padding(16.dp))
+                    return@Column
+                }
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) { Films(state, actions) }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) { Principles(state, actions) }
                 Row(
@@ -124,10 +145,21 @@ fun CameraScreen(state: UiState, actions: Actions, preview: @Composable () -> Un
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Viewfinder(state, actions, Modifier.aspectRatio(4f / 3f), preview)
                 }
-                Column(
-                    Modifier.fillMaxHeight().width(148.dp).verticalScroll(rememberScrollState()).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) { Principles(state, actions, Modifier.fillMaxWidth()) }
+                if (state.picking != null) {
+                    MatchPanel(state.picking, actions, Modifier.fillMaxHeight().width(280.dp).verticalScroll(rememberScrollState()).padding(12.dp))
+                    return@Row
+                }
+                // One list at a time: two would leave no room for the picture.
+                var films by rememberSaveable { mutableStateOf(true) }
+                Column(Modifier.fillMaxHeight().width(156.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.coachOn && !state.front) Row(Modifier.fillMaxWidth()) {
+                        Tab("Camera", films, Modifier.weight(1f)) { films = true }
+                        Tab("Coach", !films, Modifier.weight(1f)) { films = false }
+                    } else films = true
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (films) Films(state, actions, Modifier.fillMaxWidth()) else Principles(state, actions, Modifier.fillMaxWidth())
+                    }
+                }
                 Column(
                     Modifier.fillMaxHeight().padding(horizontal = 12.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,7 +173,12 @@ fun CameraScreen(state: UiState, actions: Actions, preview: @Composable () -> Un
 private fun Toggles(state: UiState, actions: Actions, modifier: Modifier = Modifier) {
     // The coach reads the rear camera only; a selfie has nothing to walk towards.
     if (!state.front) Toggle("Coach", state.coachOn, actions.toggleCoach, modifier)
-    Toggle("Auto look", state.autoLook, actions.toggleLook, modifier)
+    if (state.film == Film.REAL && state.match.notes.isNotEmpty()) {
+        Chip("Undo last colour", modifier, actions.undoMatch)
+        Chip("Forget all colours", modifier, actions.resetMatch)
+    }
+    if (state.film.vintage) Toggle("Date", state.dateStamp, actions.toggleDate, modifier)
+    if (state.film != Film.REAL) Toggle("Auto look", state.autoLook, actions.toggleLook, modifier)
     if (!state.front) Toggle("Auto shutter", state.autoShutter, actions.toggleAutoShutter, modifier)
     Toggle("Flash", state.flash, actions.toggleFlash, modifier)
 }
@@ -156,6 +193,42 @@ private fun Toggle(label: String, on: Boolean, flip: () -> Unit, modifier: Modif
         Box(Modifier.size(8.dp).clip(CircleShape).then(if (on) Modifier.background(Accent) else Modifier.border(1.dp, Muted, CircleShape)))
         Spacer(Modifier.width(8.dp))
         Text(label, color = if (on) Paper else Muted, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Chip(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Muted, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Paper, fontSize = 14.sp, maxLines = 1) }
+}
+
+@Composable
+private fun Tab(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 48.dp).selectable(on, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center,
+    ) { Text(label, color = if (on) Accent else Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+}
+
+/** The cameras to shoot with, each with a dot of sky, leaf and skin as that camera sees them. */
+@Composable
+private fun Films(state: UiState, actions: Actions, modifier: Modifier = Modifier) {
+    for (f in Film.entries) {
+        val on = f == state.film
+        val shades = remember(f) {
+            listOf(Rgb(0.45f, 0.65f, 0.90f), Rgb(0.45f, 0.58f, 0.20f), Rgb(0.88f, 0.62f, 0.48f)).map { f.develop(it).let { c -> Color(c.r, c.g, c.b) } }
+        }
+        Row(
+            modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) Accent else Raised)
+                .selectable(on, role = Role.RadioButton) { actions.chooseFilm(f) }.padding(start = 10.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(28.dp)) { shades.forEachIndexed { i, c -> drawArc(c, -90f + i * 120f, 120f, true) } }
+            Spacer(Modifier.width(8.dp))
+            Text(f.label, color = if (on) Ink else Paper, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
     }
 }
 
@@ -217,24 +290,31 @@ private fun Viewfinder(state: UiState, actions: Actions, modifier: Modifier, pre
     }
     Box(modifier.clip(RoundedCornerShape(16.dp)).clipToBounds().background(Color.Black)) {
         preview()
+        state.print?.let { p -> Image(remember(p) { p.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
         if (g != null) GuideOverlay(g)
         Column(
             Modifier.align(Alignment.TopCenter).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (g != null) Message(g)
+            if (state.film == Film.REAL && state.picking == null && g?.phase != Phase.PERFECT) {
+                Pill("Tap any colour that looks wrong", Color(0xB3000000), Paper)
+            }
             if (state.resting) Pill("Saved. Scan for the next shot", Accent, Ink, Modifier.clickable(role = Role.Button, onClick = actions.nextShot))
         }
         state.error?.let {
             Pill(it, Paper, Ink, Modifier.align(Alignment.Center).padding(24.dp).clickable(onClickLabel = "Dismiss", onClick = actions.dismissError))
         }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Old cameras print the date in the right corner, so everything keeps left of it.
+        val spread = if (state.film.vintage) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), horizontalArrangement = spread) {
             Pill(String.format(Locale.US, "%.1fx", state.zoom), Color(0xB3000000), Paper)
-            if (state.autoLook) {
+            if (state.autoLook && state.film != Film.REAL) {
                 val l = state.look
                 fun signed(v: Float) = String.format(Locale.US, "%+.1f", v)
                 fun percent(v: Float) = String.format(Locale.US, "%+d%%", Math.round((Math.pow(2.0, v.toDouble()) - 1) * 100))
-                Pill("EV ${signed(l.ev)}   Contrast ${percent(l.contrast)}   Colour ${percent(l.saturation)}", Color(0xB3000000), Paper)
+                val colour = if (state.film == Film.STANDARD) "   Contrast ${percent(l.contrast)}   Colour ${percent(l.saturation)}" else ""
+                Pill("EV ${signed(l.ev)}$colour", Color(0xB3000000), Paper)
             }
         }
     }

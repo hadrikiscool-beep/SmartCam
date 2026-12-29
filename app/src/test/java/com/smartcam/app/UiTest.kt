@@ -3,6 +3,7 @@ package com.smartcam.app
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,14 +17,22 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import com.smartcam.engine.ColorMatch
+import com.smartcam.engine.ColorNote
 import com.smartcam.engine.Crop
 import com.smartcam.engine.Direction
+import com.smartcam.engine.Film
 import com.smartcam.engine.Guidance
 import com.smartcam.engine.Look
+import com.smartcam.engine.Lut
 import com.smartcam.engine.Phase
 import com.smartcam.engine.Principle
+import com.smartcam.engine.Print
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,6 +80,58 @@ class UiTest {
 
     @Test @Config(qualifiers = "w891dp-h411dp-land-420dpi")
     fun landscape() { show("6_landscape", UiState(guidance = move, look = look)); compose.onNodeWithContentDescription("Shutter").assertIsDisplayed() }
+
+    private fun print(film: Film) = Bitmap.createBitmap(Print(1200, 1600, film, "2026.12.29", 2).argb, 1200, 1600, Bitmap.Config.ARGB_8888)
+
+    @Test fun film() = show("8_attic", UiState(film = Film.ATTIC, print = print(Film.ATTIC), guidance = move, look = Look(-0.7f)))
+
+    @Test fun matchingAColour() {
+        var real = 0; var saved = 0
+        show("9_match", UiState(film = Film.REAL, picking = Picking(0xC05A38, 0xC05A38)), Actions(adjustPick = { real = it }, savePick = { saved++ }))
+        // The wheel's right edge is pure red.
+        compose.onNodeWithContentDescription("Colour wheel").performTouchInput { click(centerRight - androidx.compose.ui.geometry.Offset(2f, 0f)) }
+        assertTrue("%06x".format(real), real shr 16 > 0xA0 && real and 0xFF < 0x10 && (real shr 8 and 0xFF) < 0x10)
+        compose.onNodeWithText("Save colour").performClick()
+        assertEquals(1, saved)
+    }
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-420dpi")
+    fun matchingInLandscape() { show("10_match_land", UiState(film = Film.REAL, picking = Picking(0xC05A38, 0xC83060))); compose.onNodeWithText("Save colour").performScrollTo().assertIsDisplayed() }
+
+    @Test fun choosingAFilm() {
+        var film: Film? = null
+        show("11_real", UiState(film = Film.REAL, match = ColorMatch(listOf(ColorNote(1, 2)))), Actions(chooseFilm = { film = it }))
+        compose.onNodeWithText("Tap any colour that looks wrong").assertIsDisplayed()
+        compose.onNodeWithText("Silver").performScrollTo().performClick()
+        assertEquals(Film.SILVER, film)
+    }
+
+    /** The date has to end up bottom right once the viewer has applied the EXIF turn. */
+    @Test fun printLandsUprightOnSidewaysPhotos() {
+        for (degrees in listOf(0, 90, 180, 270)) for (flipped in listOf(false, true)) {
+            val sideways = degrees % 180 != 0
+            val print = Bitmap.createBitmap(30, 40, Bitmap.Config.ARGB_8888)
+            for (y in 34 until 40) for (x in 24 until 30) print.setPixel(x, y, 0xFFFF0000.toInt())
+            val photo = Bitmap.createBitmap(if (sideways) 80 else 60, if (sideways) 60 else 80, Bitmap.Config.ARGB_8888)
+            lay(print, photo, degrees, flipped)
+            // What a gallery does with EXIF: mirror, then turn clockwise.
+            val m = Matrix().apply { if (flipped) postScale(-1f, 1f); postRotate(degrees.toFloat()) }
+            val seen = Bitmap.createBitmap(photo, 0, 0, photo.width, photo.height, m, false)
+            assertEquals("$degrees $flipped", 60, seen.width)
+            assertEquals("$degrees $flipped", 0xFFFF0000.toInt(), seen.getPixel(55, 75))
+            assertEquals("$degrees $flipped", 0, seen.getPixel(5, 5))
+        }
+    }
+
+    @Test fun photosDevelopTheSameInStrips() {
+        val source = Bitmap.createBitmap(300, 500, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 500) for (x in 0 until 300) source.setPixel(x, y, 0xFF000000.toInt() or (x * 60000 + y * 3000 and 0xFFFFFF))
+        val a = develop(source, Film.TOY, Lut.of(Film.TOY), 4)
+        assertEquals(300, a.width); assertEquals(500, a.height)
+        assertTrue(a.sameAs(develop(source, Film.TOY, Lut.of(Film.TOY), 4)))
+        // A strip that never got written would still be see-through.
+        for (y in 0 until 500 step 7) assertEquals(0xFF, a.getPixel(150, y) ushr 24)
+    }
 
     @Test fun permission() {
         compose.setContent { PermissionScreen(false) {} }
