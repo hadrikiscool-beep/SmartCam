@@ -318,7 +318,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun choose(film: Film) {
-        if (film == _state.value.film) return
+        // Changing film halfway through developing would spoil the photo.
+        if (film == _state.value.film || _state.value.saving) return
         prefs.edit().putString("film", film.name).apply()
         _state.update { it.copy(film = film, look = Look(ev = film.ev), picking = null) }
         meterForFilm(); refreshColours(); refreshPrint()
@@ -440,7 +441,6 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         val capture = capture ?: return
         if (_state.value.saving) return
         val s = _state.value
-        val recipe = Recipe(s.film, lut, s.print, shots)
         _state.update { it.copy(saving = true) }
         capture.flashMode = if (s.flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         val file = File.createTempFile("shot", ".jpg", getApplication<Application>().cacheDir)
@@ -449,7 +449,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             override fun onImageSaved(results: ImageCapture.OutputFileResults) {
                 viewModelScope.launch {
                     try {
-                        val uri = withContext(Dispatchers.IO) { saver.save(file, recipe) }
+                        val uri = withContext(Dispatchers.IO) {
+                            colours.submit {}.get() // let a look that was only just chosen finish
+                            saver.save(file, Recipe(s.film, lut, _state.value.print, shots))
+                        }
                         _state.update { it.copy(saving = false, lastPhoto = uri, resting = it.coachOn && !it.front, guidance = null) }
                         shots++ // the next frame of film has its own dust and light leaks
                         refreshPrint()

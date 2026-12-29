@@ -12,6 +12,16 @@ pattern, balance or golden ratio. Auto picks one if the scene suggests it. **Aut
 camera's exposure and grades contrast, colour and warmth; the viewfinder shows what gets saved.
 **Auto shutter** takes the photo when it is perfect. Everything runs on the phone.
 
+## Cameras
+
+- **Standard** is the phone's own camera, with Auto look.
+- **Real** aims for the colours your eyes see. Tap anything that looks wrong, set its true colour on
+  the wheel, and the camera learns: similar colours follow, others stay. Teaching it about something
+  white or grey removes the tint of the light from everything.
+- **Sunday, Attic, Golden 200, Seaside, Slide, Cinema 800, Party, Instant, Toy, Digicam, Silver** are
+  old cameras. They set the sensor's exposure, and most lock its white balance to daylight as film is,
+  then add light glow, film response, grain, dark corners, dust, light leaks and a date.
+
 ## Build
 
 Open the folder in Android Studio and press Run, or:
@@ -31,6 +41,10 @@ Needs Android 10 or newer.
 | `engine/.../Planner.kt` | Scores candidate framings: trained network + principle geometry (`CompositionRules.kt`) |
 | `engine/.../MotionTracker.kt` | Follows the target as the phone moves |
 | `engine/.../Look.kt` | Auto look |
+| `engine/.../Film.kt` | The old cameras: add an entry here to make a new one |
+| `engine/.../ColorMatch.kt` | What the Real camera has learnt |
+| `engine/.../Darkroom.kt` | Develops saved photos, and draws dust and the date |
+| `app/src/main/assets/*.frag` | The same development on the GPU, for the live viewfinder |
 | `app/` | CameraX, sensors and the interface |
 | `training/` | Trains the two networks in `app/src/main/assets/` |
 
@@ -61,6 +75,16 @@ training on the photos but not redistributing them, so they are not in this repo
 
 ```bash
 ./gradlew :engine:test :app:testDebugUnitTest
+```
+
+To compare the live viewfinder with saved photos, pixel by pixel (needs Node and Playwright):
+
+```bash
+./gradlew :engine:test --tests '*FilmTest*' -Pphoto=/photo.jpg -Pshots=/tmp/films
+```
+
+```bash
+node tools/shader_check.js /tmp/films
 ```
 
 To watch a simulated user follow the coach around your own photos, add `-Pscenes=/folder/of/jpgs`.

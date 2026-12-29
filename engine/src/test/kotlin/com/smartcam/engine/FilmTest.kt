@@ -122,6 +122,9 @@ class FilmTest {
             File(System.getProperty("shots"), "${film.name}.json").writeText(
                 (Darkroom.uniforms(film) + ("uKernel" to Plane3.KERNEL)).entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }
             )
+            val started = System.nanoTime()
+            Print(1200, 1600, film, "2026.10.26", 4)
+            println("  print: ${(System.nanoTime() - started) / 1_000_000} ms")
             val print = Print(w, h, film, if (film.vintage) "2026.10.26" else null, 4).argb
             for (i in out.indices) {
                 val a = (print[i] ushr 24) / 255f; if (a == 0f) continue

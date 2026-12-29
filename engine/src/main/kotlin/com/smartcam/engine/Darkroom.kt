@@ -198,11 +198,12 @@ class Print(val width: Int, val height: Int, film: Film, date: String?, seed: Lo
         for (y in 0 until height) for (x in 0 until width) {
             val u = (x + 0.5f) / width * 2 - 1; val v = (y + 0.5f) / height * 2 - 1
             val d = (u * u + v * v) / 2
-            over(x, y, 0f, 0f, 0f, film.vignette * d * d * 0.85f)
+            a[y * width + x] = film.vignette * d * d * 0.85f // the first thing on the print, and black
             if (film.leak > 0) {
                 val long = if (height >= width) (y + 0.5f) / height else (x + 0.5f) / width
                 val across = if (height >= width) (x + 0.5f) / width else (y + 0.5f) / height
                 val depth = if (side == 0) across else 1 - across
+                if (depth > 0.55f) continue // too faint to see
                 val wave = 0.16f + 0.06f * sin(long * 7f + phase)
                 val k = exp(-(depth / wave) * (depth / wave)) * exp(-(long - centre) * (long - centre) / 0.09f)
                 over(x, y, 1f, 0.35f + 0.45f * k, 0.12f + 0.3f * k * k, 0.85f * k * strength)

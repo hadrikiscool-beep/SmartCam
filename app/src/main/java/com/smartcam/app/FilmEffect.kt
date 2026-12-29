@@ -60,13 +60,15 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
     private var glowW = 128
     private var glowH = 96
 
+    private val places = HashMap<Pair<Int, String>, Int>()
     private var film = Film.STANDARD
+    private var settings = Darkroom.uniforms(film)
     private var pendingLut: Lut? = Lut.of(Film.STANDARD)
     private var frames = 0
     private var released = false
 
     /** Safe from any thread; takes effect on the next frame. */
-    fun load(film: Film, lut: Lut) = handler.post { this.film = film; pendingLut = lut }
+    fun load(film: Film, lut: Lut) = handler.post { this.film = film; settings = Darkroom.uniforms(film); pendingLut = lut }
 
     fun release() = handler.post {
         released = true
@@ -93,12 +95,16 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
         val size = request.resolution
         input.setDefaultBufferSize(size.width, size.height)
         val surface = Surface(input)
+        var closed = false
         request.provideSurface(surface, executor) {
+            closed = true
             input.setOnFrameAvailableListener(null)
             input.release(); surface.release()
             if (!released) GLES30.glDeleteTextures(1, texture, 0)
         }
-        input.setOnFrameAvailableListener({ if (!released) draw(it, texture[0]) }, handler)
+        // If drawing ever falls behind, skip to the newest frame rather than lag ever further.
+        val paint = Runnable { if (!released && !closed) draw(input, texture[0]) }
+        input.setOnFrameAvailableListener({ handler.removeCallbacks(paint); handler.post(paint) }, handler)
     }
 
     override fun onOutputSurface(output: SurfaceOutput) {
@@ -129,7 +135,7 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
             bind(filmProgram, "uGlowMap", 1, GLES30.GL_TEXTURE_2D, glowTextures[0])
             bind(filmProgram, "uLut", 2, GLES30.GL_TEXTURE_3D, lutTexture)
             GLES30.glUniformMatrix4fv(at(filmProgram, "uTransform"), 1, false, outputMatrix, 0)
-            for ((name, v) in Darkroom.uniforms(film)) {
+            for ((name, v) in settings) {
                 if (v.size == 3) GLES30.glUniform3fv(at(filmProgram, name), 1, v, 0) else GLES30.glUniform1f(at(filmProgram, name), v[0])
             }
             GLES30.glUniform2f(at(filmProgram, "uSize"), w.toFloat(), h.toFloat())
@@ -219,7 +225,7 @@ class FilmProcessor(context: Context) : SurfaceProcessor {
         GLES30.glTexParameteri(target, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
     }
 
-    private fun at(program: Int, name: String) = GLES30.glGetUniformLocation(program, name)
+    private fun at(program: Int, name: String) = places.getOrPut(program to name) { GLES30.glGetUniformLocation(program, name) }
 
     private fun bind(program: Int, name: String, unit: Int, target: Int, texture: Int) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)

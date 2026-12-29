@@ -3,13 +3,18 @@ package com.smartcam.engine
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import java.nio.FloatBuffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 private fun session(model: ByteArray, threads: Int): OrtSession {
     val options = OrtSession.SessionOptions()
     options.setIntraOpNumThreads(threads)
     return OrtEnvironment.getEnvironment().createSession(model, options)
 }
+
+/** The runtime copies any other kind of buffer one number at a time. */
+private fun direct(v: FloatArray) =
+    ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(v); rewind() }
 
 private fun floats(meta: Map<String, String>, key: String) =
     requireNotNull(meta[key]) { "model has no $key" }.split(",").map { it.toFloat() }.toFloatArray()
@@ -30,7 +35,7 @@ class OnnxCropScorer(model: ByteArray, threads: Int = 4) : CropScorer, AutoClose
         val input = FloatArray(batch.size * pixels)
         batch.forEachIndexed { i, c -> frame.sampleCrop(c, size, input, i * pixels) }
         val shape = longArrayOf(batch.size.toLong(), 3, size.toLong(), size.toLong())
-        OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), FloatBuffer.wrap(input), shape).use { tensor ->
+        OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), direct(input), shape).use { tensor ->
             session.run(mapOf("image" to tensor)).use { out ->
                 @Suppress("UNCHECKED_CAST") val rows = out[0].value as Array<FloatArray>
                 rows.mapIndexed { i, row ->
@@ -67,7 +72,7 @@ class OnnxLookModel(model: ByteArray, threads: Int = 2) : LookModel, AutoCloseab
         val input = FloatArray(3 * size * size)
         frame.sampleCrop(Crop.FULL, size, input, 0)
         val shape = longArrayOf(1, 3, size.toLong(), size.toLong())
-        return OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), FloatBuffer.wrap(input), shape).use { tensor ->
+        return OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), direct(input), shape).use { tensor ->
             session.run(mapOf("image" to tensor)).use { out ->
                 @Suppress("UNCHECKED_CAST") val v = (out[0].value as Array<FloatArray>)[0]
                 Look(v[0], v[1], v[2], v[3])
